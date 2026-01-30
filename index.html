@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Stock Hudsas Cloud</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --primary: #2563eb; --success: #16a34a; --warning: #f59e0b; --purple: #9333ea; --danger: #dc2626; --bg: #f8fafc; --card: #ffffff; --border: #e2e8f0; --text-main: #0f172a; --text-sub: #64748b; }
+        body { font-family: 'Inter', sans-serif; background-color: var(--bg); color: var(--text-main); margin: 0; padding: 20px; }
+        .container { max-width: 1100px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; padding-bottom: 15px; border-bottom: 2px solid var(--border); }
+        .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 25px; }
+        .card { background: var(--card); padding: 20px; border-radius: 10px; border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        .card-label { font-size: 0.8rem; font-weight: 700; color: var(--text-sub); text-transform: uppercase; }
+        .card-value { font-size: 2rem; font-weight: 700; margin-top: 5px; }
+        .val-stock { color: var(--primary); }
+        .val-used { color: var(--purple); }
+        .val-money { color: var(--success); }
+        .val-pending { color: var(--warning); }
+        .input-area { background: #eff6ff; border: 1px solid #bfdbfe; margin-bottom: 20px;}
+        .form-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 15px; align-items: end; }
+        .form-group label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 0.9rem; }
+        .form-group input { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box; }
+        button { padding: 12px 20px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; transition: 0.3s; }
+        .btn-add { background: var(--primary); color: white; width: 100%; }
+        .btn-reset { background: #fee2e2; color: var(--danger); border: 1px solid var(--danger); }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; background: white; }
+        th, td { padding: 12px; border-bottom: 1px solid var(--border); text-align: left; }
+        th { background: #f1f5f9; color: var(--text-sub); font-size: 0.8rem; }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 700; }
+        .badge-pending { background: #fef3c7; color: #d97706; }
+        .badge-done { background: #dcfce7; color: #15803d; }
+        .overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 999; }
+        .modal-box { background: white; padding: 25px; border-radius: 12px; width: 350px; }
+        #loadingStatus { position: fixed; top: 10px; right: 10px; background: var(--warning); padding: 5px 15px; border-radius: 20px; font-size: 0.8rem; display: none; }
+    </style>
+</head>
+<body>
+
+<div id="loadingStatus">⏳ Sinkronisasi...</div>
+
+<div id="setupOverlay" class="overlay">
+    <div class="modal-box">
+        <h2 style="margin-top:0">⚙️ Setup Stock Awal</h2>
+        <div class="form-group"><label>Tanggal Stock</label><input type="date" id="initDate"></div><br>
+        <div class="form-group"><label>Jumlah Stock (Roll)</label><input type="number" id="initQty"></div><br>
+        <div class="form-group"><label>Harga Modal / Roll</label><input type="number" id="initPrice"></div><br>
+        <button class="btn-add" onclick="saveSetup()">Simpan & Mulai</button>
+    </div>
+</div>
+
+<div id="adminOverlay" class="overlay">
+    <div class="modal-box">
+        <h2 style="margin-top:0">💰 Input Split Uang</h2>
+        <div class="form-group"><label>Tanggal Split Uang</label><input type="date" id="modalSplitDate"></div><br>
+        <input type="hidden" id="modalTrxId">
+        <div style="display:flex; gap:10px;">
+            <button onclick="closeAdminModal()" style="background:#ccc; flex:1">Batal</button>
+            <button class="btn-add" style="background:var(--success); flex:1" onclick="confirmSplit()">Konfirmasi</button>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <header>
+        <h1>🏭 Cloud Produksi & Admin</h1>
+        <button class="btn-reset" onclick="resetAll()">🔄 Reset Data</button>
+    </header>
+
+    <div class="dashboard-grid">
+        <div class="card"><div class="card-label">Sisa Stock</div><div class="card-value val-stock" id="dispSisaStock">0</div></div>
+        <div class="card"><div class="card-label">Total Terpakai</div><div class="card-value val-used" id="dispTotalUsed">0</div></div>
+        <div class="card"><div class="card-label">Pending</div><div class="card-value val-pending" id="dispPendingCount">0</div></div>
+        <div class="card"><div class="card-label">Total Split</div><div class="card-value val-money" id="dispTotalSplit">Rp 0</div></div>
+    </div>
+
+    <div class="card input-area">
+        <div class="form-row">
+            <div class="form-group"><label>Tanggal Pakai</label><input type="date" id="useDate"></div>
+            <div class="form-group"><label>Jumlah Roll</label><input type="number" id="useQty" step="0.1"></div>
+            <button class="btn-add" onclick="addProduction()">📉 Potong Stock</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <table>
+            <thead><tr><th>Tgl Pakai</th><th>Roll</th><th>Status</th><th>Split</th><th>Tgl Split</th><th style="text-align:right">Aksi</th></tr></thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    // MASUKKAN URL GOOGLE SCRIPT ANDA DI SINI
+    const WEB_APP_URL = "ISI_URL_WEB_APP_ANDA_DISINI";
+
+    let cloudData = { setup: null, logs: [] };
+
+    async function fetchData() {
+        toggleLoading(true);
+        try {
+            const response = await fetch(WEB_APP_URL);
+            const raw = await response.json();
+            
+            const setupRow = raw.find(r => r[0] === "SETUP");
+            if (setupRow) {
+                cloudData.setup = { date: setupRow[1], qty: setupRow[2], price: setupRow[3] };
+                cloudData.logs = raw.filter(r => r[0] === "LOG").map(r => ({
+                    useDate: r[1], qty: r[2], splitAmount: r[3], id: r[4], status: r[5], splitDate: r[6]
+                }));
+                document.getElementById('setupOverlay').style.display = 'none';
+            } else {
+                document.getElementById('setupOverlay').style.display = 'flex';
+            }
+            render();
+        } catch (e) { console.error("Error loading data", e); }
+        toggleLoading(false);
+    }
+
+    async function sendToCloud(payload) {
+        toggleLoading(true);
+        await fetch(WEB_APP_URL, {
+            method: "POST",
+            body: JSON.stringify(payload)
+        });
+        await fetchData();
+    }
+
+    function saveSetup() {
+        const payload = {
+            action: "setup",
+            date: document.getElementById('initDate').value,
+            qty: parseFloat(document.getElementById('initQty').value),
+            price: parseFloat(document.getElementById('initPrice').value)
+        };
+        sendToCloud(payload);
+    }
+
+    function addProduction() {
+        const q = parseFloat(document.getElementById('useQty').value);
+        const payload = {
+            action: "add",
+            useDate: document.getElementById('useDate').value,
+            qty: q,
+            splitAmount: q * cloudData.setup.price,
+            id: Date.now(),
+            status: "pending",
+            splitDate: ""
+        };
+        document.getElementById('useQty').value = '';
+        sendToCloud(payload);
+    }
+
+    function confirmSplit() {
+        const payload = {
+            action: "confirm",
+            id: document.getElementById('modalTrxId').value,
+            splitDate: document.getElementById('modalSplitDate').value
+        };
+        closeAdminModal();
+        sendToCloud(payload);
+    }
+
+    async function deleteTrx(id) {
+        if(confirm("Hapus data ini?")) sendToCloud({action: "delete", id: id});
+    }
+
+    async function resetAll() {
+        if(confirm("Reset semua data di cloud?")) sendToCloud({action: "reset"});
+    }
+
+    function render() {
+        if(!cloudData.setup) return;
+        let totalUsed = 0, totalSplit = 0, pendingCount = 0, html = '';
+        
+        cloudData.logs.sort((a,b) => b.id - a.id).forEach(log => {
+            totalUsed += log.qty;
+            const isPending = log.status === 'pending';
+            if(isPending) pendingCount++; else totalSplit += log.splitAmount;
+
+            html += `<tr>
+                <td>${formatDate(log.useDate)}</td>
+                <td>${log.qty} Roll</td>
+                <td><span class="badge ${isPending?'badge-pending':'badge-done'}">${isPending?'Belum Split':'Sudah Split'}</span></td>
+                <td style="color:${isPending?'#999':'var(--success)'}">${formatRupiah(log.splitAmount)}</td>
+                <td>${log.splitDate ? formatDate(log.splitDate) : '-'}</td>
+                <td style="text-align:right">
+                    ${isPending ? `<button onclick="openAdminModal('${log.id}')" style="background:var(--success); color:white; padding:5px 10px;">✅ Split</button>` : ''}
+                    <button onclick="deleteTrx('${log.id}')" style="background:none; color:var(--danger); font-size:1.2rem">×</button>
+                </td>
+            </tr>`;
+        });
+
+        document.getElementById('tableBody').innerHTML = html;
+        document.getElementById('dispSisaStock').innerText = (cloudData.setup.qty - totalUsed).toFixed(2);
+        document.getElementById('dispTotalUsed').innerText = totalUsed.toFixed(2);
+        document.getElementById('dispTotalSplit').innerText = formatRupiah(totalSplit);
+        document.getElementById('dispPendingCount').innerText = pendingCount;
+    }
+
+    function openAdminModal(id) {
+        document.getElementById('modalTrxId').value = id;
+        document.getElementById('modalSplitDate').valueAsDate = new Date();
+        document.getElementById('adminOverlay').style.display = 'flex';
+    }
+
+    function closeAdminModal() { document.getElementById('adminOverlay').style.display = 'none'; }
+    function toggleLoading(s) { document.getElementById('loadingStatus').style.display = s ? 'block' : 'none'; }
+    function formatRupiah(n) { return new Intl.NumberFormat('id-ID', {style:'currency', currency:'IDR', minimumFractionDigits:0}).format(n); }
+    function formatDate(s) { return new Date(s).toLocaleDateString('id-ID', {day:'numeric', month:'short'}); }
+
+    // Init
+    document.getElementById('useDate').valueAsDate = new Date();
+    fetchData();
+    // Auto Refresh setiap 30 detik agar antar PC update
+    setInterval(fetchData, 30000);
+</script>
+</body>
+</html>
